@@ -1,4 +1,4 @@
-# Code generated from github.com/anchore/syft v1.57.2 by genecosystems; DO NOT EDIT.
+# Code generated from github.com/anchore/syft v1.58.1-0.20261218202345-a18f5fe899ca by genecosystems; DO NOT EDIT.
 # Regenerate with `go generate ./...` after bumping syft.
 ecosystems:
     - ecosystem: go
