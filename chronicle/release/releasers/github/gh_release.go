@@ -13,15 +13,30 @@ import (
 type releaseFetcher func(user, repo, tag string) (*ghRelease, error)
 
 type ghRelease struct {
-	Tag      string
-	Date     time.Time
-	IsLatest bool
-	IsDraft  bool
+	Tag          string
+	Date         time.Time
+	IsLatest     bool
+	IsDraft      bool
+	IsPrerelease bool
 }
 
-// fetchLatestNonDraftRelease returns the most recently created non-draft release for the given repo,
-// or nil if the repo has no non-draft releases. It queries newest-first and returns on the first
-// non-draft hit, only paginating if an entire page is drafts (rare in practice).
+// latestPublishedRelease returns the newest release that is neither a draft nor a
+// prerelease. RC and other pre-release entries are ignored so that version
+// speculation and changelog ranges always start from a stable release.
+func latestPublishedRelease(releases []ghRelease) *ghRelease {
+	for i := range releases {
+		if releases[i].IsDraft || releases[i].IsPrerelease {
+			continue
+		}
+		return &releases[i]
+	}
+	return nil
+}
+
+// fetchLatestNonDraftRelease returns the most recently created published stable
+// release for the given repo, or nil if the repo has none. It queries newest-first
+// and skips drafts and pre-releases, only paginating if an entire page is skipped
+// (rare in practice).
 func fetchLatestNonDraftRelease(user, repo string) (*ghRelease, error) {
 	src := oauth2.StaticTokenSource(
 		// TODO: DI this
@@ -49,10 +64,11 @@ func fetchLatestNonDraftRelease(user, repo string) (*ghRelease, error) {
 				}
 				Edges []struct {
 					Node struct {
-						TagName     githubv4.String
-						IsLatest    githubv4.Boolean
-						IsDraft     githubv4.Boolean
-						PublishedAt githubv4.DateTime
+						TagName      githubv4.String
+						IsLatest     githubv4.Boolean
+						IsDraft      githubv4.Boolean
+						IsPrerelease githubv4.Boolean
+						PublishedAt  githubv4.DateTime
 					}
 				}
 			} `graphql:"releases(first:100, after:$releasesCursor, orderBy:{field:CREATED_AT, direction:DESC})"`
@@ -69,16 +85,18 @@ func fetchLatestNonDraftRelease(user, repo string) (*ghRelease, error) {
 			return nil, explainGithubAPIError("query GitHub releases", user, repo, err)
 		}
 
+		pageReleases := make([]ghRelease, 0, len(query.Repository.Releases.Edges))
 		for _, edge := range query.Repository.Releases.Edges {
-			if bool(edge.Node.IsDraft) {
-				continue
-			}
-			return &ghRelease{
-				Tag:      string(edge.Node.TagName),
-				IsLatest: bool(edge.Node.IsLatest),
-				IsDraft:  bool(edge.Node.IsDraft),
-				Date:     edge.Node.PublishedAt.Time,
-			}, nil
+			pageReleases = append(pageReleases, ghRelease{
+				Tag:          string(edge.Node.TagName),
+				IsLatest:     bool(edge.Node.IsLatest),
+				IsDraft:      bool(edge.Node.IsDraft),
+				IsPrerelease: bool(edge.Node.IsPrerelease),
+				Date:         edge.Node.PublishedAt.Time,
+			})
+		}
+		if release := latestPublishedRelease(pageReleases); release != nil {
+			return release, nil
 		}
 
 		if !query.Repository.Releases.PageInfo.HasNextPage {
@@ -109,10 +127,11 @@ func fetchRelease(user, repo, tag string) (*ghRelease, error) {
 			DatabaseID githubv4.Int
 			URL        githubv4.URI
 			Release    struct {
-				TagName     githubv4.String
-				IsLatest    githubv4.Boolean
-				IsDraft     githubv4.Boolean
-				PublishedAt githubv4.DateTime
+				TagName      githubv4.String
+				IsLatest     githubv4.Boolean
+				IsDraft      githubv4.Boolean
+				IsPrerelease githubv4.Boolean
+				PublishedAt  githubv4.DateTime
 			} `graphql:"release(tagName:$tagName)"`
 		} `graphql:"repository(owner:$repositoryOwner, name:$repositoryName)"`
 
@@ -127,9 +146,10 @@ func fetchRelease(user, repo, tag string) (*ghRelease, error) {
 	}
 
 	return &ghRelease{
-		Tag:      string(query.Repository.Release.TagName),
-		IsLatest: bool(query.Repository.Release.IsLatest),
-		IsDraft:  bool(query.Repository.Release.IsDraft),
-		Date:     query.Repository.Release.PublishedAt.Time,
+		Tag:          string(query.Repository.Release.TagName),
+		IsLatest:     bool(query.Repository.Release.IsLatest),
+		IsDraft:      bool(query.Repository.Release.IsDraft),
+		IsPrerelease: bool(query.Repository.Release.IsPrerelease),
+		Date:         query.Repository.Release.PublishedAt.Time,
 	}, nil
 }

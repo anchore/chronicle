@@ -27,6 +27,24 @@ func TestFindChangelogEndTag(t *testing.T) {
 			want: "v0.1.0",
 		},
 		{
+			name: "pre-release tag at head is ignored",
+			summer: release.MockSummarizer{
+				MockRelease: "v0.2.0-rc2",
+			},
+			gitter: git.MockInterface{
+				MockHeadTag: "v0.2.0-rc2",
+			},
+			want: "",
+		},
+		{
+			name:   "non-semver tag with prerelease-like suffix is not ignored",
+			summer: release.MockSummarizer{},
+			gitter: git.MockInterface{
+				MockHeadTag: "nightly-build",
+			},
+			want: "nightly-build",
+		},
+		{
 			name: "release for existing tag at head should return no tag",
 			gitter: git.MockInterface{
 				MockHeadTag: "v0.1.0",

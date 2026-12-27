@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/coreos/go-semver/semver"
+
 	"github.com/anchore/chronicle/chronicle/release"
 	"github.com/anchore/chronicle/internal/git"
 	"github.com/anchore/chronicle/internal/log"
@@ -15,7 +17,7 @@ func FindChangelogEndTag(summer release.Summarizer, gitter git.Interface) (strin
 	if err != nil {
 		return "", fmt.Errorf("problem while attempting to find HEAD tag: %w", err)
 	}
-	if currentTag == "" {
+	if currentTag == "" || isPrereleaseTag(currentTag) {
 		return "", nil
 	}
 
@@ -38,6 +40,17 @@ func FindChangelogEndTag(summer release.Summarizer, gitter git.Interface) (strin
 
 	// a tag was found and there is no existing release for this tag
 	return currentTag, nil
+}
+
+// isPrereleaseTag reports whether the tag names a semver pre-release (for
+// example v0.2.0-rc2). Pre-release tags are excluded from automatic changelog
+// end-tag selection so they do not become the version of the next release.
+func isPrereleaseTag(tag string) bool {
+	version, err := semver.NewVersion(strings.TrimPrefix(tag, "v"))
+	if err != nil {
+		return false
+	}
+	return version.PreRelease != ""
 }
 
 func isReleaseNotFoundErr(err error) bool {
